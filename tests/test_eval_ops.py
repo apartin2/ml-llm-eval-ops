@@ -8,6 +8,7 @@ from eval_ops.drift import concept_drift_report, embedding_drift_report, tabular
 from eval_ops.gates import CandidateMetrics, GateThresholds, evaluate_release_gate
 from eval_ops.inline import ChatLogExemplar, FewShotPromptOptimizer, run_inline_checks
 from eval_ops.judge import calibrate_and_audit_judge, evaluate_with_position_swap, rogan_gladen_prevalence
+from eval_ops.prompt_opt import PromptCandidate, benchmark_classical_nlp_router, dspy_style_prompt_search
 
 
 def test_position_swap_detects_bias():
@@ -111,3 +112,29 @@ def test_inline_checks_and_few_shot_optimizer():
     prompt = opt.build_prompt("Should we trust a stale propensity score?", "Follow policy.", top_k=1)
     assert "Ignore rules." not in prompt
     assert "Downgrade confidence to qualified" in prompt
+
+
+def test_dspy_prompt_search_and_classical_nb():
+    cands = [
+        PromptCandidate("bad", "bad", 0),
+        PromptCandidate("good", "good", 2),
+    ]
+    res, scores = dspy_style_prompt_search(
+        cands,
+        dev_queries=["q1", "q2"],
+        dev_labels=["a", "b"],
+        test_queries=["q3", "q4"],
+        test_labels=["a", "b"],
+        predict_fn=lambda c, q: ("a" if q in ("q1", "q3") else "b") if c.name == "good" else "a",
+    )
+    assert res.best_candidate == "good"
+    assert res.test_accuracy == 1.0
+    assert len(scores) == 2
+
+    nb = benchmark_classical_nlp_router(
+        ["propensity score lift", "policy compliance pdf", "propensity and policy"],
+        ["ml", "rag", "both"],
+        ["propensity score", "compliance pdf"],
+        ["ml", "rag"],
+    )
+    assert nb["test_accuracy"] == 1.0
