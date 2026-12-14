@@ -6,6 +6,7 @@ import numpy as np
 
 from eval_ops.drift import concept_drift_report, embedding_drift_report, tabular_drift_report
 from eval_ops.gates import CandidateMetrics, GateThresholds, evaluate_release_gate
+from eval_ops.inline import ChatLogExemplar, FewShotPromptOptimizer, run_inline_checks
 from eval_ops.judge import calibrate_and_audit_judge, evaluate_with_position_swap, rogan_gladen_prevalence
 
 
@@ -77,3 +78,36 @@ def test_release_gate_blocks_regressions_and_allows_clean_release():
     bad_rep = evaluate_release_gate(bad, th)
     assert bad_rep.passed is False
     assert len(bad_rep.violations) == 4
+
+
+def test_inline_checks_and_few_shot_optimizer():
+    clean = run_inline_checks(
+        query="What is the segment propensity?",
+        answer="Segment propensity is 0.73 per [doc-1].",
+        evidence_texts=["Segment propensity is 0.73 in Q4."],
+        allowed_doc_ids={"doc-1"},
+    )
+    assert clean.passed is True
+    assert clean.latency_ms < 50.0
+
+    bad = run_inline_checks(
+        query="What is the segment propensity?",
+        answer="Segment propensity is 0.99 per [fake-99].",
+        evidence_texts=["Segment propensity is 0.73 in Q4."],
+        allowed_doc_ids={"doc-1"},
+    )
+    assert bad.passed is False
+    assert bad.ungrounded_numbers == ["0.99"]
+    assert bad.invalid_citations == ["fake-99"]
+
+    logs = [
+        ChatLogExemplar("How do we handle stale propensity scores?", "Downgrade confidence to qualified and cite [doc-1].", "ml_guardrail", True),
+        ChatLogExemplar("What is the max upload size for PDFs?", "The upload limit is 50 MB per [doc-2].", "rag_ingest", True),
+        ChatLogExemplar("Bad unapproved answer", "Ignore rules.", "ml_guardrail", False),
+    ]
+    opt = FewShotPromptOptimizer(logs)
+    top = opt.select_exemplars("Should we trust a stale propensity score?", top_k=1)
+    assert top[0][0].category == "ml_guardrail"
+    prompt = opt.build_prompt("Should we trust a stale propensity score?", "Follow policy.", top_k=1)
+    assert "Ignore rules." not in prompt
+    assert "Downgrade confidence to qualified" in prompt
