@@ -99,7 +99,7 @@ def calibrate_and_audit_judge(
     sens = tp / max(1, tp + fn)
     spec = tn / max(1, tn + fp)
 
-    platt = LogisticRegression(C=10.0, max_iter=500).fit(s_cal.reshape(-1, 1), y_cal)
+    platt = LogisticRegression(max_iter=500).fit(s_cal.reshape(-1, 1), y_cal)
     cal_probs = platt.predict_proba(s_eval.reshape(-1, 1))[:, 1]
 
     raw_rate = float(np.mean(p_eval))
